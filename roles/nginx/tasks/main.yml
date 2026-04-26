@@ -1,0 +1,56 @@
+- name: Ensure Certbot is installed on the host
+  apt:
+    name: certbot
+    state: present
+    update_cache: yes
+
+- name: Create Nginx directories for Docker
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: ansibleuser
+    mode: "0755"
+  loop:
+    - /home/ansibleuser/nginx/conf.d
+    - /home/ansibleuser/nginx/certs
+
+- name: Stop Nginx container to free Port 80 for Certbot
+  community.docker.docker_container:
+    name: nginx_proxy
+    state: absent
+  ignore_errors: yes
+
+- name: Generate SSL Certificate (Standalone)
+  command: >
+    certbot certonly --standalone  -d rezzahra.duckdns.org  --non-interactive
+    --agree-tos  -m rezzahra@student.1337.ma
+  args:
+    creates: "/etc/letsencrypt/live/rezzahra.duckdns.org/fullchain.pem"
+
+- name: Copy certificates to Nginx folder for Docker visibility
+  shell: |
+    cp /etc/letsencrypt/live/rezzahra.duckdns.org/fullchain.pem /home/ansibleuser/nginx/certs/fullchain.pem
+    cp /etc/letsencrypt/live/rezzahra.duckdns.org/privkey.pem /home/ansibleuser/nginx/certs/privkey.pem
+    chown ansibleuser:ansibleuser /home/ansibleuser/nginx/certs/*.pem
+
+- name: Deploy Nginx Configuration Template
+  template:
+    src: default.conf.j2
+    dest: /home/ansibleuser/nginx/conf.d/default.conf
+    owner: ansibleuser
+    mode: "0644"
+
+- name: Launch Nginx Container
+  community.docker.docker_container:
+    name: nginx_proxy
+    image: nginx:stable-alpine
+    state: started
+    restart_policy: always
+    networks:
+      - name: cloud1_network
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /home/ansibleuser/nginx/conf.d:/etc/nginx/conf.d:ro
+      - /home/ansibleuser/nginx/certs:/etc/nginx/certs:ro

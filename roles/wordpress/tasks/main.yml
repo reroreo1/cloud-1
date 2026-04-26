@@ -1,0 +1,79 @@
+- name: Create directory for WordPress data
+  file:
+    path: /home/ansibleuser/data/wordpress
+    state: directory
+    owner: ansibleuser
+    mode: "0755"
+
+- name: Launch WordPress Container
+  community.docker.docker_container:
+    name: wordpress_container
+    image: wordpress:latest
+    state: started
+    restart_policy: always
+    networks:
+      - name: cloud1_network
+    volumes:
+      - /home/ansibleuser/data/wordpress:/var/var/www/html
+    env:
+      WORDPRESS_DB_HOST: mariadb_container # Must match the name of your DB container
+      WORDPRESS_DB_USER: wp_user
+      WORDPRESS_DB_PASSWORD: "{{ vault_db_user_password }}"
+      WORDPRESS_DB_NAME: wordpress_db
+
+- name: Wait for WordPress container to be ready
+  shell: docker exec wordpress_container curl -s -I http://localhost | grep "HTTP/1.1 200 OK"
+  register: result
+  until: result.rc == 0
+  retries: 15
+  delay: 10
+
+- name: Install WP-CLI inside the container
+  community.docker.docker_container_exec:
+    container: wordpress_container
+    command: >
+      bash -c "curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar 
+      && chmod +x wp-cli.phar 
+      && mv wp-cli.phar /usr/local/bin/wp"
+
+- name: Automated WordPress Installation
+  community.docker.docker_container_exec:
+    container: wordpress_container
+    command: >
+      wp core install 
+      --url="http://{{ inventory_hostname }}" 
+      --title="Cloud-1 Project" 
+      --admin_user="{{ vault_wp_admin_user }}" 
+      --admin_password="{{ vault_wp_admin_password }}" 
+      --admin_email="{{ vault_wp_admin_email }}" 
+      --allow-root
+  register: wp_install_result
+  failed_when: 
+    - wp_install_result.rc != 0
+    - "'WordPress is already installed' not in wp_install_result.stdout"
+  changed_when: "'WordPress is already installed' not in wp_install_result.stdout"
+
+- name: Check if the 1337 Admin User already exists
+  community.docker.docker_container_exec:
+    container: wordpress_container
+    command: wp user get rezzahra --allow-root --path=/var/www/html
+  register: wp_user_check
+  failed_when: false # We don't want the playbook to stop if the user is missing
+  changed_when: false
+
+- name: Create the 1337 Admin User
+  community.docker.docker_container_exec:
+    container: wordpress_container
+    command: >
+      wp user create rezzahra rezzahra@student.1337.ma 
+      --role=administrator 
+      --user_pass="{{ vault_wp_admin_password }}" 
+      --allow-root 
+      --path=/var/www/html
+  when: wp_user_check.rc != 0  # Only runs if 'wp user get' failed (rc=1)
+  register: wp_user_creation
+
+- name: Log user status for rezzahra
+  debug:
+    msg: "User rezzahra already exists, skipping creation."
+  when: wp_user_check.rc == 0

@@ -1,0 +1,23 @@
+---
+- name: Create directory for MariaDB data persistence
+  file:
+    path: /home/ansibleuser/data/mariadb
+    state: directory
+    owner: ansibleuser
+    mode: "0755"
+
+- name: Launch MariaDB Container
+  community.docker.docker_container:
+    name: mariadb_container
+    image: mariadb:10.6
+    state: started
+    restart_policy: always
+    networks:
+      - name: cloud1_network
+    volumes:
+      - /home/ansibleuser/data/mariadb:/var/lib/mysql
+    env:
+      MYSQL_ROOT_PASSWORD: "{{ vault_db_root_password }}"
+      MYSQL_DATABASE: wordpress_db
+      MYSQL_USER: wp_user
+      MYSQL_PASSWORD: "{{ vault_db_user_password }}"

@@ -1,0 +1,28 @@
+- name: Deploy Cloud-1 Infrastructure
+  hosts: all
+  become: true
+  
+  tasks:
+    - name: Install Docker and Basic Tools
+      include_role:
+        name: common
+
+    - name: Create shared Docker network
+      community.docker.docker_network:
+        name: cloud1_network
+
+    - name: Deploy MariaDB
+      include_role:
+        name: mariadb
+
+    - name: Deploy WordPress
+      include_role:
+        name: wordpress
+
+    - name: Deploy phpMyAdmin
+      include_role:
+        name: phpmyadmin
+    
+    - name: Deploy Nginx
+      include_role:
+        name: nginx

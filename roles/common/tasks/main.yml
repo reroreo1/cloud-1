@@ -1,0 +1,60 @@
+- name: Update apt cache and upgrade system packages
+  apt:
+    upgrade: dist
+    update_cache: yes
+
+- name: Install dependencies for Docker
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - software-properties-common
+      - python3-pip
+      - python3-setuptools
+    state: present
+
+- name: Add Docker GPG key
+  apt_key:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    state: present
+
+- name: Add Docker Repository
+  apt_repository:
+    repo: deb [arch=amd64] https://download.docker.com/linux/ubuntu jammy stable
+    state: present
+
+- name: Install Docker Engine
+  apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+
+- name: Ensure Docker service is started and enabled
+  service:
+    name: docker
+    state: started
+    enabled: yes
+
+- name: Add ansibleuser to docker group
+  user:
+    name: ansibleuser
+    groups: docker
+    append: yes
+
+- name: Get VM Public IP
+  uri:
+    url: "https://api.ipify.org"
+    return_content: yes
+  register: public_ip
+
+- name: Update DuckDNS IP with Explicit Address
+  uri:
+    url: "https://www.duckdns.org/update?domains=rezzahra&token=b60bedce-027a-4b4c-b76e-10cf89b18d2f&ip={{ public_ip.content }}"
+    method: GET
+    return_content: yes
+  register: duckdns_response
+  failed_when: "'OK' not in duckdns_response.content"
