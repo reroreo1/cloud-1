@@ -1,0 +1,3 @@
+domain: rezzahra.duckdns.org
+nginx_conf_dir: /home/ansibleuser/nginx/conf.d
+nginx_certs_dir: /home/ansibleuser/nginx/certs

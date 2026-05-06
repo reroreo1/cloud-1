@@ -1,0 +1,30 @@
+- name: Install Certbot
+  apt:
+    name: certbot
+    state: present
+    update_cache: yes
+
+- name: Create certs directory
+  file:
+    path: "{{ nginx_certs_dir }}"
+    state: directory
+    owner: ansibleuser
+    mode: "0755"
+
+- name: Generate SSL certificate (standalone)
+  command: >
+    certbot certonly --standalone
+    -d {{ domain }}
+    --non-interactive
+    --agree-tos
+    -m {{ certbot_email }}
+  args:
+    creates: "/etc/letsencrypt/live/{{ domain }}/fullchain.pem"
+
+- name: Copy certificates for Docker visibility
+  shell: |
+    cp /etc/letsencrypt/live/{{ domain }}/fullchain.pem {{ nginx_certs_dir }}/fullchain.pem
+    cp /etc/letsencrypt/live/{{ domain }}/privkey.pem {{ nginx_certs_dir }}/privkey.pem
+    chown ansibleuser:ansibleuser {{ nginx_certs_dir }}/*.pem
+  args:
+    creates: "{{ nginx_certs_dir }}/fullchain.pem"

@@ -1,0 +1,19 @@
+- name: Create stack directory
+  file:
+    path: /home/ansibleuser/stack
+    state: directory
+    owner: ansibleuser
+    mode: "0755"
+
+- name: Render docker-compose.yml
+  template:
+    src: docker-compose.yml.j2
+    dest: /home/ansibleuser/stack/docker-compose.yml
+    owner: ansibleuser
+    mode: "0644"
+
+- name: Launch stack
+  community.docker.docker_compose_v2:
+    project_src: /home/ansibleuser/stack
+    state: present
+    pull: always

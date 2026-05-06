@@ -1,0 +1,3 @@
+domain: rezzahra.duckdns.org
+certbot_email: rezzahra@student.1337.ma
+nginx_certs_dir: /home/ansibleuser/nginx/certs

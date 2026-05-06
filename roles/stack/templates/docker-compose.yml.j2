@@ -1,0 +1,62 @@
+services:
+  mariadb:
+    container_name: mariadb_container
+    image: mariadb:10.6
+    restart: always
+    networks:
+      - cloud1_network
+    volumes:
+      - /home/ansibleuser/data/mariadb:/var/lib/mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: "{{ vault_db_root_password }}"
+      MYSQL_DATABASE: wordpress_db
+      MYSQL_USER: wp_user
+      MYSQL_PASSWORD: "{{ vault_db_user_password }}"
+
+  wordpress:
+    container_name: wordpress_container
+    image: wordpress:latest
+    restart: always
+    depends_on:
+      - mariadb
+    networks:
+      - cloud1_network
+    volumes:
+      - /home/ansibleuser/data/wordpress:/var/www/html
+    environment:
+      WORDPRESS_DB_HOST: mariadb_container
+      WORDPRESS_DB_USER: wp_user
+      WORDPRESS_DB_PASSWORD: "{{ vault_db_user_password }}"
+      WORDPRESS_DB_NAME: wordpress_db
+
+  phpmyadmin:
+    container_name: phpmyadmin_container
+    image: phpmyadmin:latest
+    restart: always
+    depends_on:
+      - mariadb
+    networks:
+      - cloud1_network
+    environment:
+      PMA_HOST: mariadb_container
+      MYSQL_ROOT_PASSWORD: "{{ vault_db_root_password }}"
+
+  nginx:
+    container_name: nginx_proxy
+    image: nginx:stable-alpine
+    restart: always
+    depends_on:
+      - wordpress
+      - phpmyadmin
+    networks:
+      - cloud1_network
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /home/ansibleuser/nginx/conf.d:/etc/nginx/conf.d:ro
+      - /home/ansibleuser/nginx/certs:/etc/nginx/certs:ro
+
+networks:
+  cloud1_network:
+    name: cloud1_network
