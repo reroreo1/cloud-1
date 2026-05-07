@@ -1,9 +1,19 @@
+# Role: ssl
+# Purpose: obtain a Let's Encrypt TLS certificate for {{ domain }} via certbot standalone mode.
+#
+# Standalone mode means certbot temporarily binds to port 80 to complete the HTTP-01 challenge.
+# This works here because the nginx container is NOT yet running when this role executes —
+# role order in site.yml guarantees ssl runs before stack (which starts nginx).
+# On subsequent runs, the 'creates' guard prevents re-requesting a cert that already exists.
+
 - name: Install Certbot
   apt:
     name: certbot
     state: present
     update_cache: yes
 
+# Create the directory that the nginx container will bind-mount as /etc/nginx/certs.
+# Must exist before the stack role runs docker-compose up.
 - name: Create certs directory
   file:
     path: "{{ nginx_certs_dir }}"
@@ -11,6 +21,10 @@
     owner: ansibleuser
     mode: "0755"
 
+# --standalone: certbot spins up a temporary HTTP server on port 80 for ACME validation.
+# --non-interactive / --agree-tos: suppress prompts for unattended runs.
+# args.creates: idempotency guard — skip if the cert already exists on disk.
+#   Without this, certbot would hit Let's Encrypt's rate limit (5 certs/domain/week).
 - name: Generate SSL certificate (standalone)
   command: >
     certbot certonly --standalone
@@ -21,6 +35,10 @@
   args:
     creates: "/etc/letsencrypt/live/{{ domain }}/fullchain.pem"
 
+# Let's Encrypt stores certs under /etc/letsencrypt/live/ — a root-owned path.
+# The nginx container runs as a non-root process and needs to read the certs.
+# Copying to nginx_certs_dir (owned by ansibleuser) makes them accessible via bind-mount.
+# args.creates: idempotency guard — only copy once; re-copy is only needed after cert renewal.
 - name: Copy certificates for Docker visibility
   shell: |
     cp /etc/letsencrypt/live/{{ domain }}/fullchain.pem {{ nginx_certs_dir }}/fullchain.pem

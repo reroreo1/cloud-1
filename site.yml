@@ -1,3 +1,18 @@
+# Entry point for the full provisioning playbook.
+# Targets all hosts defined in inventory.ini (single Azure VM).
+#
+# become: true       — all tasks run as root (required for apt, Docker, certbot)
+# gather_facts: false — skip OS fact collection; nothing here needs ansible_* vars,
+#                       so skipping saves ~2-3 seconds per run
+# any_errors_fatal: true — abort immediately on first failure across any host;
+#                          prevents partial state (e.g. certs without nginx config)
+#
+# Role execution order is load-bearing — each role depends on the previous:
+#   common    → Docker installed, DuckDNS IP updated
+#   ssl       → Let's Encrypt cert obtained (certbot needs port 80 free, before nginx starts)
+#   nginx     → conf.d dir created + default.conf rendered (dir bind-mounted by docker-compose)
+#   stack     → docker-compose up: mariadb, wordpress, phpmyadmin, nginx containers
+#   wordpress → WP-CLI runs inside wordpress_container (container must already be running)
 - name: Provision cloud-1 stack
   hosts: all
   become: true

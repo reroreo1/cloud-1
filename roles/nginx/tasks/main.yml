@@ -1,3 +1,15 @@
+# Role: nginx
+# Purpose: lay down host-side config so the nginx Docker container can bind-mount it.
+#
+# This role does NOT start the nginx container — that is handled by the stack role.
+# Keeping config rendering separate from container startup means:
+#   - config can be updated and reloaded without touching docker-compose
+#   - the directory exists before docker-compose bind-mounts it (avoids Docker
+#     creating it as root, which would cause permission errors)
+
+# Create the host directory that maps to /etc/nginx/conf.d inside the container.
+# owner=ansibleuser so the Ansible template task (running as root via become) writes
+# a file that ansibleuser can later read/edit without sudo.
 - name: Create Nginx conf directory
   file:
     path: "{{ nginx_conf_dir }}"
@@ -5,6 +17,9 @@
     owner: ansibleuser
     mode: "0755"
 
+# Render Jinja2 template → /home/ansibleuser/nginx/conf.d/default.conf on the host.
+# The nginx container reads this via the bind-mount declared in docker-compose.yml.j2.
+# Re-running this task updates the config; a container restart is needed to pick up changes.
 - name: Deploy Nginx configuration
   template:
     src: default.conf.j2

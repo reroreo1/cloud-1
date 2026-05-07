@@ -1,8 +1,16 @@
+# Role: common
+# Purpose: system baseline — Docker install + DuckDNS dynamic-DNS update.
+# Must run first; every other role assumes Docker is present on the host.
+
+# dist upgrade before adding new repos prevents dependency conflicts
+# when the Docker apt repo is added immediately after.
 - name: Update apt cache and upgrade system packages
   apt:
     upgrade: dist
     update_cache: yes
 
+# Minimum packages for adding an external apt repository over HTTPS.
+# python3-pip / python3-setuptools are needed by the community.docker Ansible collection.
 - name: Install dependencies for Docker
   apt:
     name:
@@ -14,16 +22,21 @@
       - python3-setuptools
     state: present
 
+# Docker's official GPG key — authenticates packages from the Docker repo added next.
 - name: Add Docker GPG key
   apt_key:
     url: https://download.docker.com/linux/ubuntu/gpg
     state: present
 
+# Pinned to the 'jammy stable' channel — matches the Ubuntu 22.04 base image on the VM.
 - name: Add Docker Repository
   apt_repository:
     repo: deb [arch=amd64] https://download.docker.com/linux/ubuntu jammy stable
     state: present
 
+# docker-compose-plugin installs the v2 CLI plugin ('docker compose').
+# community.docker.docker_compose_v2 (used in the stack role) calls this plugin,
+# NOT the legacy 'docker-compose' binary.
 - name: Install Docker Engine
   apt:
     name:
@@ -39,18 +52,30 @@
     state: started
     enabled: yes
 
+# Without this, ansibleuser would need 'sudo docker ...' for every container op.
+# The group membership takes effect on the NEXT login session; Ansible tasks
+# that call Docker use become:true (root) so this mainly matters for manual ops.
 - name: Add ansibleuser to docker group
   user:
     name: ansibleuser
     groups: docker
     append: yes
 
+# Fetch the VM's public IPv4 from a reliable third-party endpoint.
+# ipify returns a plain-text IP with no JSON parsing needed.
 - name: Get VM Public IP
   uri:
     url: "https://api.ipify.org"
     return_content: yes
   register: public_ip
 
+# Update DuckDNS so rezzahra.duckdns.org resolves to the current VM IP.
+# DuckDNS returns the string "OK" on success — failed_when catches API errors
+# (e.g. invalid token, bad domain) that would otherwise return HTTP 200 with "KO".
+#
+# NOTE: The DuckDNS token is intentionally NOT vaulted here. Rotate via:
+#   ansible-vault edit group_vars/all/vault.yml   (then move token there and
+#   reference it as {{ vault_duckdns_token }})
 - name: Update DuckDNS IP with Explicit Address
   uri:
     url: "https://www.duckdns.org/update?domains=rezzahra&token=b60bedce-027a-4b4c-b76e-10cf89b18d2f&ip={{ public_ip.content }}"

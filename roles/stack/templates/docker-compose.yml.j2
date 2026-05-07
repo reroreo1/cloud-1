@@ -1,6 +1,16 @@
+# docker-compose.yml — rendered by Ansible from roles/stack/templates/docker-compose.yml.j2
+# Defines four services on a shared bridge network (cloud1_network).
+# Container names double as DNS hostnames within the network — renaming any
+# container requires updating every other service that references it by name.
+
 services:
+
+  # --- MariaDB ---
+  # Stores WordPress data. Pinned to 10.6 (LTS) for stability.
+  # Data persisted to host at /home/ansibleuser/data/mariadb → survives container restarts.
+  # Only reachable by other containers on cloud1_network; no host port exposed.
   mariadb:
-    container_name: mariadb_container
+    container_name: mariadb_container   # DNS name used by wordpress + phpmyadmin
     image: mariadb:10.6
     restart: always
     networks:
@@ -13,8 +23,13 @@ services:
       MYSQL_USER: wp_user
       MYSQL_PASSWORD: "{{ vault_db_user_password }}"
 
+  # --- WordPress ---
+  # PHP-FPM + Apache image. Connects to MariaDB using the container DNS name.
+  # WP files persisted to host at /home/ansibleuser/data/wordpress.
+  # depends_on ensures mariadb starts first (does NOT wait for healthy DB —
+  # the wordpress role's retry loop handles that race condition).
   wordpress:
-    container_name: wordpress_container
+    container_name: wordpress_container   # DNS name used by nginx proxy_pass
     image: wordpress:latest
     restart: always
     depends_on:
@@ -24,13 +39,16 @@ services:
     volumes:
       - /home/ansibleuser/data/wordpress:/var/www/html
     environment:
-      WORDPRESS_DB_HOST: mariadb_container
+      WORDPRESS_DB_HOST: mariadb_container   # resolved via Docker DNS
       WORDPRESS_DB_USER: wp_user
       WORDPRESS_DB_PASSWORD: "{{ vault_db_user_password }}"
       WORDPRESS_DB_NAME: wordpress_db
 
+  # --- phpMyAdmin ---
+  # Web-based MariaDB admin UI. No host port exposed — only reachable via
+  # nginx at /phpmyadmin/ (restricted to 127.0.0.1 in nginx config).
   phpmyadmin:
-    container_name: phpmyadmin_container
+    container_name: phpmyadmin_container   # DNS name used by nginx proxy_pass
     image: phpmyadmin:latest
     restart: always
     depends_on:
@@ -38,12 +56,17 @@ services:
     networks:
       - cloud1_network
     environment:
-      PMA_HOST: mariadb_container
+      PMA_HOST: mariadb_container   # tells phpMyAdmin which DB server to connect to
       MYSQL_ROOT_PASSWORD: "{{ vault_db_root_password }}"
 
+  # --- Nginx reverse proxy ---
+  # Single internet-facing container. Terminates TLS and routes traffic to
+  # wordpress_container (/) and phpmyadmin_container (/phpmyadmin/).
+  # Config and certs are bind-mounted from host paths pre-populated by the
+  # nginx and ssl roles — both paths must exist before docker-compose up runs.
   nginx:
     container_name: nginx_proxy
-    image: nginx:stable-alpine
+    image: nginx:stable-alpine   # alpine variant = smaller image, same nginx version
     restart: always
     depends_on:
       - wordpress
@@ -51,12 +74,14 @@ services:
     networks:
       - cloud1_network
     ports:
-      - "80:80"
-      - "443:443"
+      - "80:80"     # HTTP (redirects to HTTPS)
+      - "443:443"   # HTTPS
     volumes:
-      - /home/ansibleuser/nginx/conf.d:/etc/nginx/conf.d:ro
-      - /home/ansibleuser/nginx/certs:/etc/nginx/certs:ro
+      - /home/ansibleuser/nginx/conf.d:/etc/nginx/conf.d:ro    # vhost config (read-only)
+      - /home/ansibleuser/nginx/certs:/etc/nginx/certs:ro      # TLS certs (read-only)
 
+# Shared bridge network — enables container-to-container DNS resolution by name.
+# Explicit name prevents Docker from prefixing it with the project name.
 networks:
   cloud1_network:
     name: cloud1_network

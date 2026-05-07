@@ -1,19 +1,36 @@
+# Nginx reverse-proxy configuration for {{ domain }}
+# Rendered by Ansible from roles/nginx/templates/default.conf.j2
+# Deployed to: /home/ansibleuser/nginx/conf.d/default.conf (host)
+#              /etc/nginx/conf.d/default.conf (inside nginx_proxy container)
+
+# Block 1: HTTP → HTTPS redirect
+# All plain HTTP requests are permanently redirected (301) to HTTPS.
+# This covers Let's Encrypt renewal challenges only when certbot uses webroot mode;
+# standalone mode (used here) handles renewals itself without nginx.
 server {
     listen 80;
     server_name {{ domain }};
     return 301 https://$host$request_uri;
 }
 
+# Block 2: HTTPS termination + reverse proxy
 server {
     listen 443 ssl;
     server_name {{ domain }};
 
+    # Certificates are bind-mounted from the host's nginx_certs_dir.
+    # The ssl role copies them from /etc/letsencrypt/live/ to that path.
     ssl_certificate /etc/nginx/certs/fullchain.pem;
     ssl_certificate_key /etc/nginx/certs/privkey.pem;
 
+    # TLSv1.0 and TLSv1.1 are explicitly excluded — both are deprecated (RFC 8996).
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers on;
 
+    # Route / → WordPress container.
+    # nginx resolves 'wordpress_container' via Docker's internal DNS on cloud1_network.
+    # X-Forwarded-* headers let WordPress see the real client IP and protocol
+    # (without X-Forwarded-Proto=https, WordPress would generate http:// URLs).
     location / {
         proxy_pass http://wordpress_container:80;
         proxy_set_header Host $host;
@@ -22,6 +39,14 @@ server {
         proxy_set_header X-Forwarded-Proto https;
     }
 
+    # Route /phpmyadmin/ → phpMyAdmin container.
+    # SECURITY: restricted to localhost only — blocks public internet access.
+    # To access phpMyAdmin, use an SSH tunnel:
+    #   ssh -L 8080:localhost:443 ansibleuser@<VM-IP>
+    #   then open https://localhost:8080/phpmyadmin/
+    #
+    # The trailing slash on proxy_pass rewrites the path:
+    #   /phpmyadmin/foo → http://phpmyadmin_container:80/foo  (strips the prefix)
     location /phpmyadmin/ {
         allow 127.0.0.1;
         deny all;

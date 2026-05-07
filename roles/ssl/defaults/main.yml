@@ -1,3 +1,14 @@
+# Role: ssl — defaults
+# These values are referenced in ssl/tasks/main.yml and inherited by the nginx role
+# (which uses the same nginx_certs_dir path).
+
+# FQDN for which Let's Encrypt issues the certificate.
 domain: rezzahra.duckdns.org
+
+# Email sent to Let's Encrypt for expiry notifications and account recovery.
 certbot_email: rezzahra@student.1337.ma
+
+# Host directory where certs are copied so the nginx Docker container can read them.
+# Matched by the bind-mount in docker-compose.yml.j2:
+#   /home/ansibleuser/nginx/certs:/etc/nginx/certs:ro
 nginx_certs_dir: /home/ansibleuser/nginx/certs

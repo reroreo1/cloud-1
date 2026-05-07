@@ -1,3 +1,13 @@
+# Role: nginx — defaults
+# Variables used in nginx/tasks/main.yml and the default.conf.j2 template.
+
+# FQDN used as the Nginx server_name directive.
 domain: rezzahra.duckdns.org
+
+# Host path for Nginx vhost config files.
+# Bind-mounted into the nginx container as /etc/nginx/conf.d (read-only).
 nginx_conf_dir: /home/ansibleuser/nginx/conf.d
+
+# Host path for TLS certificates (populated by the ssl role).
+# Bind-mounted into the nginx container as /etc/nginx/certs (read-only).
 nginx_certs_dir: /home/ansibleuser/nginx/certs

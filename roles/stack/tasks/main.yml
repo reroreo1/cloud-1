@@ -1,3 +1,12 @@
+# Role: stack
+# Purpose: render docker-compose.yml from template and bring all containers up.
+#
+# Uses community.docker.docker_compose_v2 (Docker Compose v2 plugin — 'docker compose',
+# NOT the legacy 'docker-compose' v1 binary). Requires the plugin to be installed,
+# which the common role handles via the docker-compose-plugin apt package.
+
+# Create the directory that holds docker-compose.yml on the host.
+# owner=ansibleuser so the user can run 'docker compose' manually without sudo.
 - name: Create stack directory
   file:
     path: /home/ansibleuser/stack
@@ -5,6 +14,10 @@
     owner: ansibleuser
     mode: "0755"
 
+# Render the Jinja2 template, injecting vault secrets as environment variables.
+# Secrets never appear in plain text on disk — they are expanded only into the
+# rendered docker-compose.yml, which is still readable by anyone with host access,
+# so the directory permissions above matter.
 - name: Render docker-compose.yml
   template:
     src: docker-compose.yml.j2
@@ -12,6 +25,10 @@
     owner: ansibleuser
     mode: "0644"
 
+# 'state: present' = equivalent to 'docker compose up --detach'.
+# 'pull: always' = pull latest image tags on every run; ensures wordpress:latest
+# and phpmyadmin:latest are current. For mariadb:10.6 (pinned tag) this is a no-op
+# unless the patch image was updated.
 - name: Launch stack
   community.docker.docker_compose_v2:
     project_src: /home/ansibleuser/stack

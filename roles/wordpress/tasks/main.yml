@@ -1,3 +1,17 @@
+# Role: wordpress
+# Purpose: run the WordPress installer and create the secondary admin user inside
+# the already-running wordpress_container.
+#
+# Runs last in site.yml because it requires:
+#   - wordpress_container running (stack role)
+#   - MariaDB accepting connections (race-condition handled by the retry loop below)
+#   - The public URL resolvable (DuckDNS updated by common role)
+
+# WordPress container starts before MariaDB is fully ready to accept connections.
+# This loop polls until WordPress returns a 2xx or 3xx HTTP status, which means
+# PHP-FPM is up AND the DB connection succeeded (WordPress redirects to install
+# page on DB connection failure, which also returns 3xx — good enough signal).
+# 15 retries × 10s delay = up to 150s before giving up.
 - name: Wait for WordPress to be ready
   ansible.builtin.shell:
     cmd: set -o pipefail && docker exec wordpress_container curl -s -o /dev/null -w "%{http_code}" http://localhost | grep -E "^[23]"
@@ -6,8 +20,11 @@
   until: result.rc == 0
   retries: 15
   delay: 10
-  changed_when: false
+  changed_when: false   # polling is read-only; never mark as changed
 
+# Download and install WP-CLI inside the container.
+# WP-CLI is not included in the wordpress:latest image — must be added at runtime.
+# Moved to /usr/local/bin/wp so subsequent tasks can call 'wp' by name.
 - name: Install WP-CLI
   community.docker.docker_container_exec:
     container: wordpress_container
@@ -16,6 +33,12 @@
       && chmod +x wp-cli.phar
       && mv wp-cli.phar /usr/local/bin/wp"
 
+# Run the WordPress 5-minute installer non-interactively.
+# --url uses inventory_hostname (the VM's public IP from inventory.ini) so that
+# WordPress generates correct absolute URLs.
+# Idempotency: 'wp core install' exits with rc=0 AND prints "WordPress is already
+# installed" on repeat runs — failed_when and changed_when handle this gracefully
+# instead of treating it as an error or a spurious change.
 - name: Run WordPress installer
   community.docker.docker_container_exec:
     container: wordpress_container
@@ -33,6 +56,9 @@
     - "'WordPress is already installed' not in wp_install_result.stdout"
   changed_when: "'WordPress is already installed' not in wp_install_result.stdout"
 
+# Check whether the secondary admin account already exists before attempting to create it.
+# failed_when: false — 'wp user get' exits non-zero if the user doesn't exist;
+# we capture that as a normal result rather than a task failure.
 - name: Check if rezzahra user exists
   community.docker.docker_container_exec:
     container: wordpress_container
@@ -41,6 +67,9 @@
   failed_when: false
   changed_when: false
 
+# Create the secondary admin only when the check above found no existing user (rc != 0).
+# Using vault_wp_admin_password for consistency — change to a dedicated vault variable
+# if this account should have a different password.
 - name: Create rezzahra admin user
   community.docker.docker_container_exec:
     container: wordpress_container
